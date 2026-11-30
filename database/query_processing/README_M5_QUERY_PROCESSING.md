@@ -35,16 +35,19 @@ Tài liệu tóm tắt phần triển khai của thành viên **M5 (Query Proces
 
 ## 4. Hướng dẫn chạy thực nghiệm Query Processing (SQL Server vs MongoDB)
 
-1. **Kiểm chứng đúng đắn trên dữ liệu nhỏ:**
-   - Tạo schema SQL bằng `database/v1/01_schema.sql`, sau đó nạp `database/v1/02_seed_small.sql` (SQL Server) và `database/v1/init_mongodb.js` (MongoDB).
-   - Chạy `sqlserver_query_processing.sql` và `mongodb_query_processing.js` để xác nhận kết quả Q1, Q2, Q3 khớp nhau 100%.
-2. **Đo hiệu năng & Execution Plan trên dữ liệu lớn:**
-   - Nạp `database/v1/03_seed_large.sql` sau schema V1; sinh dữ liệu MongoDB bằng `python database/v1/setup_mongodb.py --mode large` từ thư mục gốc dự án. Script Python sinh dữ liệu độc lập, không sao chép từ SQL Server.
-   - **SQL Server (SSMS):** Bật **Include Actual Execution Plan (`Ctrl + M`)**, chạy `database/query_processing/sqlserver_query_processing.sql`, ghi lại `logical reads`, `CPU time`, `elapsed time` và hình Execution Plan cho:
-     - Q1 (JOIN + Hash/Stream Aggregate theo tháng)
-     - Q2 (6-table JOIN + GROUP BY theo Category)
-     - Q3a vs Q3b vs Q3c (`EXISTS` vs `IN` vs `INNER JOIN DISTINCT`)
-   - **MongoDB (`mongosh`):** Chạy `mongosh "mongodb://localhost:27017/bkpee_db" database/query_processing/mongodb_query_processing.js`, ghi lại `winningPlan`, `totalDocsExamined`, `totalKeysExamined`, thời gian trung bình 5 lần chạy cho:
-     - Q1a (`$unwind` trước `$match`) vs Q1b (`$match` pushdown tận dụng index)
-     - Q2 (chi phí `$lookup` sang `products` và `categories`)
-     - Q3 (tìm biến thể đang khuyến mãi qua pipeline + `$lookup`)
+Để không đụng với `BKPEE_DB` (bản V2 chạy Web App) và `BKPEE_INDEX_DB` (bản Indexing) khi demo chung trên cùng một máy, phần Query Processing dùng 2 database tách riêng: **`BKPEE_QP_DB`** (SQL Server) và **`bkpee_qp_db`** (MongoDB).
+
+1. **Khởi tạo & nạp dữ liệu V1 tự động (không ghi đè `BKPEE_DB` hay `bkpee_db`):**
+   ```powershell
+   python database/query_processing/setup_qp_databases.py
+   ```
+   *(Có thể thêm `--sql-server localhost,1433`, `--skip-sql` hoặc `--skip-mongo` nếu cần chạy riêng từng DBMS).*
+2. **Chạy Demo & xem Execution Plan:**
+   - **SQL Server (SSMS):** Mở `database/query_processing/sqlserver_query_processing.sql` (đã trỏ sẵn `USE BKPEE_QP_DB;`), bật **Include Actual Execution Plan (`Ctrl + M`)**, bấm `F5` để xem sơ đồ kế hoạch và `Logical Reads` / `CPU Time` / `Elapsed Time` cho:
+     - Demo 1: Doanh thu theo tháng của người bán (`Seller_ID = 5`, `DELIVERED`)
+     - Demo 2: Chi tiêu theo danh mục toàn hệ thống năm 2026 (JOIN 6 bảng)
+     - Demo 3: Query Rewriting (`Q3a EXISTS` vs `Q3b IN` vs `Q3c INNER JOIN DISTINCT`)
+   - **MongoDB (`mongosh` / Compass):** Chạy `mongosh "mongodb://localhost:27017/bkpee_qp_db" database/query_processing/mongodb_query_processing.js` hoặc mở MongoDB Compass trên `bkpee_qp_db` (tab Aggregations → Explain) cho:
+     - Demo 1: `Q1a` (`$unwind` trước `$match` → `COLLSCAN`) vs `Q1b` (`$match` trước `$unwind` → `IXSCAN + FETCH`)
+     - Demo 2: Chi tiêu theo danh mục năm 2026 (2 tầng `$lookup`)
+     - Demo 3: Biến thể đang áp dụng khuyến mãi (`promotions` → `$unwind` → `$group` → `$lookup`)

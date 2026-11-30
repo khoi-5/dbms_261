@@ -1,11 +1,15 @@
 -- ==============================================================================
--- BTL HỆ QUẢN TRỊ CSDL (DBMS) - M5: QUERY PROCESSING BENCHMARK (SQL SERVER)
+-- BTL HỆ QUẢN TRỊ CSDL (CO3021) - DEMO QUERY PROCESSING (SQL SERVER)
 -- File: sqlserver_query_processing.sql
--- Mục đích: Thực nghiệm & phân tích Query Processing trên SQL Server cho F06, F07, F13
--- Cách chạy: Mở trong SSMS -> Bật "Include Actual Execution Plan" (Ctrl+M) -> Execute
+-- Hệ quản trị: Microsoft SQL Server 2022 Developer Edition (BKPEE_QP_DB - V1)
+-- Chuẩn bị DB: python database/query_processing/setup_qp_databases.py
+-- Cách chạy:
+--   1. Mở trong SSMS -> Bật "Include Actual Execution Plan" (Ctrl+M)
+--   2. Chạy toàn bộ script hoặc từng Demo để xem Actual Execution Plan
+--      cùng thống kê Logical Reads, CPU Time và Elapsed Time (tab Messages).
 -- ==============================================================================
 
-USE BKPEE_DB;
+USE BKPEE_QP_DB;
 GO
 
 SET STATISTICS IO ON;
@@ -13,10 +17,10 @@ SET STATISTICS TIME ON;
 GO
 
 PRINT N'======================================================================';
-PRINT N'Q1 (F07): THỐNG KÊ DOANH THU SELLER THEO THÁNG (JOIN + GROUP BY + SUM)';
+PRINT N'DEMO 1: THỐNG KÊ DOANH THU THEO THÁNG CỦA NGƯỜI BÁN (Seller_ID = 5)';
 PRINT N'======================================================================';
 
--- Q1a: Thống kê doanh thu theo tháng của Seller #2 (chỉ tính đơn DELIVERED)
+-- Q1: Thống kê doanh thu theo tháng năm 2026 của Seller #5 (chỉ tính đơn DELIVERED)
 SELECT
     YEAR(o.Order_Time) AS OrderYear,
     MONTH(o.Order_Time) AS OrderMonth,
@@ -26,32 +30,18 @@ SELECT
 FROM Shop_Order so
 JOIN [Order] o ON o.Order_ID = so.Order_ID
 JOIN Shop_Order_Item soi ON soi.Shop_Order_ID = so.Shop_Order_ID
-WHERE so.Seller_ID = 2
+WHERE so.Seller_ID = 5
   AND so.Delivery_Status = N'DELIVERED'
   AND o.Order_Time >= '2026-01-01' AND o.Order_Time < '2027-01-01'
 GROUP BY YEAR(o.Order_Time), MONTH(o.Order_Time)
 ORDER BY OrderYear ASC, OrderMonth ASC;
 GO
 
--- Q1b: Bảng xếp hạng Top 10 Seller theo doanh thu DELIVERED (tương đương MongoDB Query 1)
-SELECT TOP 10
-    so.Seller_ID,
-    s.Shop_Name,
-    COUNT(DISTINCT so.Shop_Order_ID) AS TotalDeliveredOrders,
-    SUM(CAST(soi.Quantity AS DECIMAL(18,2)) * soi.Purchase_Price) AS TotalRevenue
-FROM Shop_Order so
-JOIN Seller s ON s.Account_ID = so.Seller_ID
-JOIN Shop_Order_Item soi ON soi.Shop_Order_ID = so.Shop_Order_ID
-WHERE so.Delivery_Status = N'DELIVERED'
-GROUP BY so.Seller_ID, s.Shop_Name
-ORDER BY TotalRevenue DESC;
-GO
-
 PRINT N'======================================================================';
-PRINT N'Q2 (F13): THỐNG KÊ CHI TIÊU BUYER THEO DANH MỤC (6-TABLE JOIN + GROUP BY)';
+PRINT N'DEMO 2: THỐNG KÊ CHI TIÊU THEO DANH MỤC NĂM 2026 (JOIN 6 BẢNG)';
 PRINT N'======================================================================';
 
--- Q2: Tổng chi tiêu của Buyer #5 gom theo Category (loại trừ đơn hủy/hoàn trả)
+-- Q2: Tổng hợp chi tiêu theo danh mục trên toàn bộ đơn hàng năm 2026 (loại CANCELLED/RETURNED)
 SELECT
     c.Category_ID,
     c.Category_Name,
@@ -65,17 +55,17 @@ JOIN Shop_Order_Item soi ON soi.Shop_Order_ID = so.Shop_Order_ID
 JOIN Product_Variant pv ON pv.Variant_ID = soi.Variant_ID
 JOIN Product p ON p.Product_ID = pv.Product_ID
 JOIN Category c ON c.Category_ID = p.Category_ID
-WHERE o.Buyer_ID = 5
+WHERE o.Order_Time >= '2026-01-01' AND o.Order_Time < '2027-01-01'
   AND so.Delivery_Status NOT IN (N'CANCELLED', N'RETURNED')
 GROUP BY c.Category_ID, c.Category_Name, c.Target_Type
 ORDER BY TotalSpent DESC;
 GO
 
 PRINT N'======================================================================';
-PRINT N'Q3 (F06): SO SÁNH KẾ HOẠCH THỰC THI SUBQUERY (EXISTS vs IN vs JOIN)';
+PRINT N'DEMO 3: BIẾN THỂ ĐANG ÁP DỤNG KHUYẾN MÃI (QUERY REWRITING: EXISTS vs IN vs JOIN DISTINCT)';
 PRINT N'======================================================================';
 
--- Q3a: Correlated EXISTS Subquery (Semi-Join trong SQL Server Optimizer)
+-- Q3a: Correlated EXISTS Subquery (CBO tự viết lại thành kế hoạch khử trùng sớm)
 SELECT
     pv.Variant_ID,
     p.Product_Name,
@@ -96,7 +86,7 @@ WHERE pv.Is_Active = 1
 ORDER BY pv.Variant_ID;
 GO
 
--- Q3b: IN Subquery tương đương về ngữ nghĩa
+-- Q3b: IN Subquery tương đương ngữ nghĩa
 SELECT
     pv.Variant_ID,
     p.Product_Name,
@@ -116,7 +106,7 @@ WHERE pv.Is_Active = 1
 ORDER BY pv.Variant_ID;
 GO
 
--- Q3c: Viết lại bằng INNER JOIN + DISTINCT để so sánh chi phí Sort/Hash Distinct
+-- Q3c: INNER JOIN + DISTINCT (sinh dòng lặp rồi khử trùng bằng Sort/Hash Aggregate)
 SELECT DISTINCT
     pv.Variant_ID,
     p.Product_Name,
@@ -132,20 +122,6 @@ WHERE pv.Is_Active = 1
   AND SYSDATETIME() BETWEEN pr.Start_Date AND pr.Expiration_Date
 ORDER BY pv.Variant_ID;
 GO
-
-PRINT N'======================================================================';
-PRINT N'Q4: THỬ NGHIỆM TỐI ƯU HÓA QUERY PROCESSING BẰNG COVERING INDEX';
-PRINT N'======================================================================';
--- Ghi lại Logical Reads của Q1a trước khi tạo index, sau đó chạy lệnh bên dưới và đo lại Q1a:
-/*
-CREATE NONCLUSTERED INDEX IX_ShopOrder_Seller_Status_Order
-ON Shop_Order (Seller_ID, Delivery_Status, Order_ID)
-INCLUDE (Shipping_Fee);
-
-CREATE NONCLUSTERED INDEX IX_ShopOrderItem_ShopOrder_Cover
-ON Shop_Order_Item (Shop_Order_ID)
-INCLUDE (Quantity, Purchase_Price, Variant_ID);
-*/
 
 SET STATISTICS IO OFF;
 SET STATISTICS TIME OFF;

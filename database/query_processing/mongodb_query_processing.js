@@ -1,16 +1,20 @@
 // ==============================================================================
-// BTL HỆ QUẢN TRỊ CSDL (DBMS) - M5: QUERY PROCESSING BENCHMARK (MONGODB)
+// BTL HỆ QUẢN TRỊ CSDL (CO3021) - DEMO QUERY PROCESSING (MONGODB)
 // File: mongodb_query_processing.js
-// Mục đích: So sánh Aggregation Pipeline, tối ưu hóa $match pushdown và $lookup
-//           tương đương ngữ nghĩa với sqlserver_query_processing.sql (F06, F07, F13)
-// Cách chạy: mongosh "mongodb://localhost:27017/bkpee_db" mongodb_query_processing.js
+// Hệ quản trị: MongoDB 9.0.4 (bkpee_qp_db - V1)
+// Chuẩn bị DB: python database/query_processing/setup_qp_databases.py
+// Mục đích: Chạy 3 kịch bản Aggregation Pipeline kèm explain("executionStats")
+//           tương đương với sqlserver_query_processing.sql
+// Cách chạy: mongosh "mongodb://localhost:27017/bkpee_qp_db" database/query_processing/mongodb_query_processing.js
 // ==============================================================================
 
-const dbName = "bkpee_db";
+const dbName = "bkpee_qp_db";
 const currentDb = db.getSiblingDB(dbName);
 const RUNS = 5;
 
 function benchmark(label, fn) {
+  // 1 warm-up run (excluded from timing for fair Warm Cache comparison)
+  fn();
   let lastResult = null;
   const times = [];
   for (let i = 0; i < RUNS; i++) {
@@ -20,25 +24,33 @@ function benchmark(label, fn) {
   }
   const avg = (times.reduce((a, b) => a + b, 0) / times.length).toFixed(2);
   print(`\n>>> ${label}`);
-  print(`    Runs (${RUNS}x): [${times.join(", ")}] ms | Avg: ${avg} ms | Rows: ${lastResult.length}`);
+  print(`    Warm Cache (${RUNS}x): [${times.join(", ")}] ms | Avg: ${avg} ms | Rows: ${lastResult.length}`);
   printjson(lastResult.slice(0, 5));
+}
+
+function findPlanStage(plan) {
+  if (!plan) return "UNKNOWN";
+  if (plan.stage === "IXSCAN" || plan.stage === "COLLSCAN") return plan.stage;
+  if (plan.inputStage) return `${plan.stage} -> ${findPlanStage(plan.inputStage)}`;
+  if (plan.inputStages) return `${plan.stage}(${plan.inputStages.map(findPlanStage).join(", ")})`;
+  return plan.stage;
 }
 
 function summarizeExplain(label, explainDoc) {
   print(`\n--- EXPLAIN: ${label} ---`);
-  if (explainDoc.stages) {
+  if (explainDoc.stages && explainDoc.stages.length > 0) {
     const first = explainDoc.stages[0];
     const cursor = first.$cursor;
     if (cursor && cursor.executionStats) {
-      print(`    Winning Stage     : ${cursor.queryPlanner.winningPlan.stage}`);
+      print(`    Winning Plan      : ${findPlanStage(cursor.queryPlanner.winningPlan)}`);
       print(`    Docs Examined     : ${cursor.executionStats.totalDocsExamined}`);
       print(`    Keys Examined     : ${cursor.executionStats.totalKeysExamined}`);
-      print(`    Execution Time    : ${cursor.executionStats.executionTimeMillis} ms`);
-    } else {
-      print(`    Pipeline Stages   : ${explainDoc.stages.map(s => Object.keys(s)[0]).join(" -> ")}`);
+      print(`    Cursor nReturned  : ${cursor.executionStats.nReturned}`);
+      print(`    Cursor Time (ms)  : ${cursor.executionStats.executionTimeMillis}`);
     }
+    print(`    Pipeline Stages   : ${explainDoc.stages.map(s => Object.keys(s)[0]).join(" -> ")}`);
   } else if (explainDoc.executionStats) {
-    print(`    Winning Stage     : ${explainDoc.queryPlanner.winningPlan.stage}`);
+    print(`    Winning Plan      : ${findPlanStage(explainDoc.queryPlanner.winningPlan)}`);
     print(`    Docs Examined     : ${explainDoc.executionStats.totalDocsExamined}`);
     print(`    Keys Examined     : ${explainDoc.executionStats.totalKeysExamined}`);
     print(`    nReturned         : ${explainDoc.executionStats.nReturned}`);
@@ -47,21 +59,25 @@ function summarizeExplain(label, explainDoc) {
 }
 
 print("======================================================================");
-print("M5 QUERY PROCESSING BENCHMARK — MONGODB (bkpee_db)");
+print("DEMO QUERY PROCESSING - MONGODB (bkpee_qp_db, Warm Cache)");
+print(`MongoDB Server Version: ${currentDb.version()}`);
 print("======================================================================");
 
 // ------------------------------------------------------------------------------
-// Q1 (F07): Doanh thu theo tháng của Seller #2 (DELIVERED, năm 2026)
-// So sánh TỐI ƯU HÓA: Unoptimized ($unwind trước) vs Optimized ($match trước)
+// DEMO 1: Doanh thu theo tháng năm 2026 của người bán Seller_ID = 5 (DELIVERED)
+// So sánh Q1a ($match sau $unwind) vs Q1b (đẩy $match lên đầu -> IXSCAN)
 // ------------------------------------------------------------------------------
 const q1Unoptimized = [
   { $unwind: "$shop_orders" },
   { $unwind: "$shop_orders.items" },
   {
     $match: {
-      "shop_orders.seller_id": 2,
+      "shop_orders.seller_id": 5,
       "shop_orders.delivery_status": "DELIVERED",
-      order_time: { $gte: new Date("2026-01-01T00:00:00Z"), $lt: new Date("2027-01-01T00:00:00Z") }
+      order_time: {
+        $gte: new Date("2026-01-01T00:00:00Z"),
+        $lt:  new Date("2027-01-01T00:00:00Z")
+      }
     }
   },
   {
@@ -86,17 +102,19 @@ const q1Unoptimized = [
 ];
 
 const q1Optimized = [
-  // Đẩy $match lên đầu để tận dụng compound index { "shop_orders.seller_id": 1, order_time: -1 }
   {
     $match: {
-      "shop_orders.seller_id": 2,
-      order_time: { $gte: new Date("2026-01-01T00:00:00Z"), $lt: new Date("2027-01-01T00:00:00Z") }
+      "shop_orders.seller_id": 5,
+      order_time: {
+        $gte: new Date("2026-01-01T00:00:00Z"),
+        $lt:  new Date("2027-01-01T00:00:00Z")
+      }
     }
   },
   { $unwind: "$shop_orders" },
   {
     $match: {
-      "shop_orders.seller_id": 2,
+      "shop_orders.seller_id": 5,
       "shop_orders.delivery_status": "DELIVERED"
     }
   },
@@ -122,18 +140,25 @@ const q1Optimized = [
   { $sort: { year: 1, month: 1 } }
 ];
 
-benchmark("Q1a (Unoptimized - $unwind before $match)", () => currentDb.orders.aggregate(q1Unoptimized).toArray());
+benchmark("Demo 1 - Q1a (Unoptimized: $unwind before $match)", () => currentDb.orders.aggregate(q1Unoptimized).toArray());
 summarizeExplain("Q1a Unoptimized", currentDb.orders.explain("executionStats").aggregate(q1Unoptimized));
 
-benchmark("Q1b (Optimized - $match pushdown before $unwind)", () => currentDb.orders.aggregate(q1Optimized).toArray());
+benchmark("Demo 1 - Q1b (Optimized: $match pushdown before $unwind)", () => currentDb.orders.aggregate(q1Optimized).toArray());
 summarizeExplain("Q1b Optimized", currentDb.orders.explain("executionStats").aggregate(q1Optimized));
 
 // ------------------------------------------------------------------------------
-// Q2 (F13): Chi tiêu của Buyer #5 gom theo Category ($match + $unwind + $lookup)
-// Minh chứng chi phí $lookup khi dữ liệu danh mục không được nhúng trong order items
+// DEMO 2: Thống kê chi tiêu theo danh mục toàn hệ thống năm 2026
+// (2 tầng $lookup: orders -> products -> categories)
 // ------------------------------------------------------------------------------
-const q2BuyerSpending = [
-  { $match: { buyer_id: 5 } },
+const q2CategorySpending = [
+  {
+    $match: {
+      order_time: {
+        $gte: new Date("2026-01-01T00:00:00Z"),
+        $lt:  new Date("2027-01-01T00:00:00Z")
+      }
+    }
+  },
   { $unwind: "$shop_orders" },
   { $match: { "shop_orders.delivery_status": { $nin: ["CANCELLED", "RETURNED"] } } },
   { $unwind: "$shop_orders.items" },
@@ -181,11 +206,12 @@ const q2BuyerSpending = [
   { $sort: { total_spent: -1 } }
 ];
 
-benchmark("Q2 (F13 - Buyer #5 Spending by Category via $lookup)", () => currentDb.orders.aggregate(q2BuyerSpending).toArray());
-summarizeExplain("Q2 Buyer Spending", currentDb.orders.explain("executionStats").aggregate(q2BuyerSpending));
+benchmark("Demo 2 - Q2 (Category Spending 2026 via 2x $lookup)", () => currentDb.orders.aggregate(q2CategorySpending).toArray());
+summarizeExplain("Q2 Category Spending", currentDb.orders.explain("executionStats").aggregate(q2CategorySpending));
 
 // ------------------------------------------------------------------------------
-// Q3 (F06): Tìm các biến thể đang đủ điều kiện khuyến mãi (tương đương SQL EXISTS)
+// DEMO 3: Biến thể sản phẩm đang áp dụng khuyến mãi (đúng 4 cột như SQL)
+// Lưu ý: products đã có Multikey Index {"variants.variant_id": 1}
 // ------------------------------------------------------------------------------
 const now = new Date();
 const q3EligibleProducts = [
@@ -197,7 +223,7 @@ const q3EligibleProducts = [
     }
   },
   { $unwind: "$applicable_variant_ids" },
-  { $group: { _id: "$applicable_variant_ids", active_promo_count: { $sum: 1 } } },
+  { $group: { _id: "$applicable_variant_ids" } },
   {
     $lookup: {
       from: "products",
@@ -221,16 +247,15 @@ const q3EligibleProducts = [
       variant_id: "$_id",
       product_name: "$product.product_name",
       variant_name: "$product.variants.variant_name",
-      price: "$product.variants.price",
-      active_promo_count: 1
+      price: "$product.variants.price"
     }
   },
   { $sort: { variant_id: 1 } }
 ];
 
-benchmark("Q3 (F06 - Active Promoted Variants via Pipeline + $lookup)", () => currentDb.promotions.aggregate(q3EligibleProducts).toArray());
+benchmark("Demo 3 - Q3 (Active Promoted Variants - 4 fields)", () => currentDb.promotions.aggregate(q3EligibleProducts).toArray());
 summarizeExplain("Q3 Promoted Variants", currentDb.promotions.explain("executionStats").aggregate(q3EligibleProducts));
 
 print("\n======================================================================");
-print("[+] HOÀN TẤT BENCHMARK QUERY PROCESSING TRÊN MONGODB!");
+print("[+] HOÀN TẤT DEMO QUERY PROCESSING TRÊN MONGODB!");
 print("======================================================================");
