@@ -429,6 +429,8 @@ EXEC sys.sp_executesql N'CREATE NONCLUSTERED INDEX IX_Evaluation_Variant ON Eval
 EXEC sys.sp_executesql N'CREATE NONCLUSTERED INDEX IX_Report_Reporter ON Report(Reporter_ID);';
 -- INDEX IX_Report_Reported | Bảng dbo.Report | Cột Reported_ID | Tra cứu khiếu nại theo người bị báo cáo.
 EXEC sys.sp_executesql N'CREATE NONCLUSTERED INDEX IX_Report_Reported ON Report(Reported_ID);';
+-- INDEX IX_Variant_Price | Bảng dbo.Product_Variant | Cột Price | Lọc và sắp xếp biến thể theo giá.
+EXEC sys.sp_executesql N'CREATE NONCLUSTERED INDEX IX_Variant_Price ON Product_Variant(Price);';
 
 -- Indexes from order_migration.sql.
 -- INDEX UX_ShopOrder_Tracking_NotNull | Bảng dbo.Shop_Order | Cột Tracking_Number | UNIQUE có điều kiện: chỉ các mã vận đơn khác NULL.
