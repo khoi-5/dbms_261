@@ -21,7 +21,7 @@
 
   // Đo thời gian duyệt hết cursor; Explain chạy riêng, không tính vào thời gian đo.
   function run(label, filter, projection, sort, limit = 0) {
-    print(label);
+    print("\n" + label);
     const start = Date.now();
     let n = 0;
     const cursor = col.find(filter, projection).sort(sort).limit(limit);
@@ -57,10 +57,10 @@
     const projection = { _id: 1, seller_id: 1, product_name: 1 };
     const sort = { product_name: 1, _id: 1 };
     // Lọc products có seller_id = 2, sắp xếp theo product_name và _id tăng dần.
-    run(label + " | EQ_SELLER", { seller_id: 2 }, projection, sort);
+    run(label + " | Q1 - 1_SELLER", { seller_id: 2 }, projection, sort);
 
     // Lọc products có seller_id từ 2 đến 51, sắp xếp theo product_name và _id tăng dần.
-    run(label + " | MULTI_SELLER", { seller_id: { $in: sellers } }, projection, sort);
+    run(label + " | Q2 - 50_SELLERS", { seller_id: { $in: sellers } }, projection, sort);
   }
   try {
     phase("NO_INDEX");

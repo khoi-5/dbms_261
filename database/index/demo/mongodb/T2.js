@@ -1,4 +1,4 @@
-// T2 - Ảnh hưởng của index đến sắp xếp
+// T2 - Ảnh hưởng của index đến sắp xếp và lọc giá
 // Chạy trong mongosh của MongoDB Compass. Mỗi cấu hình đo một lần.
 (() => {
   const col = db.getSiblingDB("bkpee_index_db").products;
@@ -20,7 +20,7 @@
 
   // Đo thời gian duyệt hết cursor; Explain chạy riêng, không tính vào thời gian đo.
   function run(label, pipeline) {
-    print(label);
+    print("\n" + label);
     const start = Date.now();
     let n = 0;
     const cursor = col.aggregate(pipeline);
@@ -63,6 +63,21 @@
   const index = "IX_EXP_T2_VariantPrice";
   drop(index);
   baseline();
+  function _t2PricePipeline(q, price = 100000, low = 100000, high = 200000) {
+    if (![price, low, high].every(Number.isFinite) || low > high)
+      throw new Error("Giá hoặc khoảng giá không hợp lệ.");
+    const condition = q === 5 ? price : { $gte: low, $lte: high };
+    const firstMatch = q === 5 ? { "variants.price": price }
+      : { variants: { $elemMatch: { price: condition } } };
+    return [
+      { $match: firstMatch },
+      { $unwind: "$variants" },
+      { $match: { "variants.price": condition } },
+      { $project: { _id: 0, "variants.variant_id": 1, "variants.price": 1 } }
+    ];
+  }
+
+  const price = 100000, low = 100000, high = 200000;
   function phase(label) {
     // Q1: Tách mảng variants của products, lấy toàn bộ kết quả, sắp xếp theo variants.price tăng dần, sau đó theo variants.variant_id cùng chiều.
     const q1 = [{ $unwind: "$variants" }, { $sort: { "variants.price": 1, "variants.variant_id": 1 } }, { $project: { _id: 0, "variants.variant_id": 1, "variants.price": 1 } }];
@@ -80,6 +95,11 @@
     const q4 = [{ $unwind: "$variants" }, { $sort: { "variants.price": 1 } }, { $limit: 100 }, { $project: { _id: 0, "variants.variant_id": 1, "variants.price": 1 } }];
     run(label + " | Q4 - TOP100_PRICE_ASC", q4);
 
+    // Q5: Lọc giá bằng giá trị xác định.
+    run(label + " | Q5 - PRICE_EQ (" + price + ")", _t2PricePipeline(5, price, low, high));
+    // Q6: Lọc theo khoảng giá, bao gồm hai đầu mút.
+    run(label + " | Q6 - PRICE_RANGE (" + low + " - " + high + ")", _t2PricePipeline(6, price, low, high));
+
   }
   try {
     phase("BEFORE");
@@ -87,5 +107,6 @@
     col.createIndex({ "variants.price": 1 }, { name: index });
     phase("AFTER");
   } finally { drop(index); }
+  printjson(col.getIndexes().map(i => ({ name: i.name, key: i.key })));
   print("T2 COMPLETE");
 })();

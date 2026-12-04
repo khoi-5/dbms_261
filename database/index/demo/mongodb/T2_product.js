@@ -21,7 +21,7 @@
 
   // Đo thời gian duyệt hết cursor; Explain chạy riêng, không tính vào thời gian đo.
   function run(label, filter, projection, sort, limit = 0) {
-    print(label);
+    print("\n" + label);
     const start = Date.now();
     let n = 0;
     const cursor = col.find(filter, projection).sort(sort).limit(limit);
