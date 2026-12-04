@@ -1,4 +1,4 @@
-// T1_product_componded_index - Chạy trực tiếp trong mongosh. Mỗi cấu hình đo một lần.
+// T1_product_compound_index - Chạy trực tiếp trong mongosh. Mỗi cấu hình đo một lần.
 (() => {
   const col = db.getSiblingDB("bkpee_index_db").products;
   // Đếm document trong collection products và phần tử trong mảng variants.
@@ -29,5 +29,5 @@
     print("CreateIndexMs=" + elapsed + " | IndexKiB=" + stats.indexSizes[index]);
     printjson(col.getIndexes());
   } finally { drop(index); }
-  print("T1_product_componded_index COMPLETE");
+  print("T1_product_compound_index COMPLETE");
 })();

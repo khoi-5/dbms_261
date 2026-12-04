@@ -1,4 +1,4 @@
-// T2_product_componded_index - Chạy trực tiếp trong mongosh. Mỗi cấu hình đo một lần.
+// T2_product_compound_index - Chạy trực tiếp trong mongosh. Mỗi cấu hình đo một lần.
 (() => {
   const database = db.getSiblingDB("bkpee_index_db");
   const col = database.products;
@@ -73,5 +73,5 @@
     phase("AFTER - COMPOUND");
   } finally { drop(index); }
   printjson(col.getIndexes().map(i => ({ name: i.name, key: i.key })));
-  print("T2_product_componded_index COMPLETE");
+  print("T2_product_compound_index COMPLETE");
 })();

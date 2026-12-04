@@ -482,7 +482,7 @@ function _demoSingle(group, q, mode, price = 100000, low = 100000, high = 200000
   const configs = {
     T2: { index: ["IX_EXP_T2_VariantPrice", { "variants.price": 1 }] },
     T2_product: { index: ["IX_EXP_T2_MinPrice", { min_price: 1 }] },
-    T2_product_componded_index: { index: ["IX_EXP_T2_MinPriceId", { min_price: 1, _id: 1 }] },
+    T2_product_compound_index: { index: ["IX_EXP_T2_MinPriceId", { min_price: 1, _id: 1 }] },
     T3: {
       sellername: ["IX_EXP_T3_SellerName", { seller_id: 1, product_name: 1 }],
       nameseller: ["IX_EXP_T3_NameSeller", { product_name: 1, seller_id: 1 }]
@@ -514,7 +514,7 @@ function _demoSingle(group, q, mode, price = 100000, low = 100000, high = 200000
     if (q !== 1) pipeline.push({ $limit: 100 });
     pipeline.push({ $project: { _id: 0, "variants.variant_id": 1, "variants.price": 1 } });
     expected = q === 1 ? variantCount : 100;
-  } else if (group === "T2_product" || group === "T2_product_componded_index") {
+  } else if (group === "T2_product" || group === "T2_product_compound_index") {
     projection = { _id: 1, min_price: 1 };
     sort = { min_price: descending };
     if (q !== 4) sort._id = descending;
@@ -626,7 +626,7 @@ function _t2PricePipeline(q, price = 100000, low = 100000, high = 200000) {
   ];
 }
 
-function T1_product_componded_index() {
+function T1_product_compound_index() {
   const col = db.getSiblingDB("bkpee_index_db").products;
   // Đếm document trong collection products và phần tử trong mảng variants.
   print("Products: " + col.countDocuments({}));
@@ -656,10 +656,10 @@ function T1_product_componded_index() {
     print("CreateIndexMs=" + elapsed + " | IndexKiB=" + stats.indexSizes[index]);
     printjson(col.getIndexes());
   } finally { drop(index); }
-  print("T1_product_componded_index COMPLETE");
+  print("T1_product_compound_index COMPLETE");
 }
 
-function T2_product_componded_index() {
+function T2_product_compound_index() {
   const database = db.getSiblingDB("bkpee_index_db");
   const col = database.products;
   // Đếm document trong collection products và phần tử trong mảng variants.
@@ -733,7 +733,7 @@ function T2_product_componded_index() {
     phase("AFTER - COMPOUND");
   } finally { drop(index); }
   printjson(col.getIndexes().map(i => ({ name: i.name, key: i.key })));
-  print("T2_product_componded_index COMPLETE");
+  print("T2_product_compound_index COMPLETE");
 }
 
 // Q5/Q6: tham số giá tùy chọn, dùng cùng giá cho Before và After.
@@ -764,15 +764,15 @@ function T2_price_check(price = 100000, low = 100000, high = 200000) {
     { $group: { _id: "$variants.price", n: { $sum: 1 } } },
     { $sort: { n: -1, _id: 1 } }, { $limit: 10 }]).toArray());
 }
-function T2_product_componded_index_q1_base() { _demoSingle("T2_product_componded_index", 1, "base"); }
-function T2_product_componded_index_q1_index() { _demoSingle("T2_product_componded_index", 1, "index"); }
-function T2_product_componded_index_q2_base() { _demoSingle("T2_product_componded_index", 2, "base"); }
-function T2_product_componded_index_q2_index() { _demoSingle("T2_product_componded_index", 2, "index"); }
-function T2_product_componded_index_q3_base() { _demoSingle("T2_product_componded_index", 3, "base"); }
-function T2_product_componded_index_q3_index() { _demoSingle("T2_product_componded_index", 3, "index"); }
-function T2_product_componded_index_q4_base() { _demoSingle("T2_product_componded_index", 4, "base"); }
-function T2_product_componded_index_q4_index() { _demoSingle("T2_product_componded_index", 4, "index"); }
+function T2_product_compound_index_q1_base() { _demoSingle("T2_product_compound_index", 1, "base"); }
+function T2_product_compound_index_q1_index() { _demoSingle("T2_product_compound_index", 1, "index"); }
+function T2_product_compound_index_q2_base() { _demoSingle("T2_product_compound_index", 2, "base"); }
+function T2_product_compound_index_q2_index() { _demoSingle("T2_product_compound_index", 2, "index"); }
+function T2_product_compound_index_q3_base() { _demoSingle("T2_product_compound_index", 3, "base"); }
+function T2_product_compound_index_q3_index() { _demoSingle("T2_product_compound_index", 3, "index"); }
+function T2_product_compound_index_q4_base() { _demoSingle("T2_product_compound_index", 4, "base"); }
+function T2_product_compound_index_q4_index() { _demoSingle("T2_product_compound_index", 4, "index"); }
 
 print("MongoDB Demo ready: T1(), T1_product(), T2(), T2_product(), T3(), T4(), T4_product()");
-print("Bo sung: T2_q5_q6(), T2_price_check(), T1_product_componded_index(), T2_product_componded_index()");
+print("Bo sung: T2_q5_q6(), T2_price_check(), T1_product_compound_index(), T2_product_compound_index()");
 print("Kiem tra: dataset(), indexes()");
